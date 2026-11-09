@@ -44,6 +44,10 @@ PATH_WITHOUT_NATIVE="$(
   done
 )"
 
+# A CA bundle chosen on the developer's own machine must not leak into the
+# scenarios; the ones that need it set it themselves.
+unset SECURE_AI_CA_BUNDLE
+
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
 
@@ -135,6 +139,8 @@ mkdir -p "$T/bin" "$T/native" "$T/project" "$T/record"
 #                       (opencode); without it that query fails
 #   FAKE_BUILD_FAIL     "1" to make `docker build` fail
 #   FAKE_DOCKER_DOWN    "1" to make `docker info` fail (daemon not running)
+# `build` writes its arguments, one per line, to build.args, and copies the
+# file of a `--secret id=...,src=FILE` to build-secret.<id> while it still exists.
 # `run` writes one line per argument to run.args, merging `-v X` and `-e Y`
 # pairs, saves the value given to --settings in settings.arg, and records
 # whether the mounted gitconfig copy still has a [credential] section.
@@ -168,6 +174,16 @@ case "${1:-}" in
     ;;
   build)
     printf '%s\n' "$@" >> "${FAKE_DOCKER_RECORD:?}/build.args"
+    expecting_secret=0
+    for arg in "$@"; do
+      if [ "$expecting_secret" = 1 ]; then
+        secret_id="${arg#id=}"
+        secret_id="${secret_id%%,*}"
+        cp "${arg#*src=}" "${FAKE_DOCKER_RECORD:?}/build-secret.$secret_id"
+        expecting_secret=0
+      fi
+      [ "$arg" = "--secret" ] && expecting_secret=1
+    done
     if [ "${FAKE_BUILD_FAIL:-0}" = "1" ]; then
       echo "fake build failure" >&2
       exit 1
@@ -333,7 +349,7 @@ run_wrapper() {
   local wrapper="$1" record="$2" home_dir="$3" extra_path="$4"
   shift 4
   mkdir -p "$record"
-  rm -f "$record"/run.args "$record"/build.args "$record"/tag.args "$record"/settings.arg \
+  rm -f "$record"/run.args "$record"/build.args "$record"/build-secret.* "$record"/tag.args "$record"/settings.arg \
         "$record"/git.calls "$record"/security.calls "$record"/gitconfig-credential-count \
         "$record"/stdout.txt "$record"/stderr.txt
   (

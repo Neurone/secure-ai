@@ -13,9 +13,21 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-RUN git clone --depth 1 --branch "$OPENCODE_TAG" https://github.com/anomalyco/opencode.git /build
+# Every RUN that goes online trusts the CA bundle that lib/ca-bundle.sh hands
+# to `docker build` as the ca-bundle secret (the host's, or
+# SECURE_AI_CA_BUNDLE), so the build works behind a TLS-inspecting proxy. The
+# secret is optional: without it the image's own trust store is used.
+RUN --mount=type=secret,id=ca-bundle \
+    if [ -s /run/secrets/ca-bundle ]; then \
+        export NODE_EXTRA_CA_CERTS=/run/secrets/ca-bundle GIT_SSL_CAINFO=/run/secrets/ca-bundle; \
+    fi \
+    && git clone --depth 1 --branch "$OPENCODE_TAG" https://github.com/anomalyco/opencode.git /build
 WORKDIR /build
-RUN bun install
+RUN --mount=type=secret,id=ca-bundle \
+    if [ -s /run/secrets/ca-bundle ]; then \
+        export NODE_EXTRA_CA_CERTS=/run/secrets/ca-bundle GIT_SSL_CAINFO=/run/secrets/ca-bundle; \
+    fi \
+    && bun install
 
 WORKDIR /build/packages/cli
 # --skip-web-ui: this sandbox only needs the CLI/TUI, not the bundled web UI
@@ -27,7 +39,11 @@ WORKDIR /build/packages/cli
 # OPENCODE_VERSION is set explicitly because @opencode/script's own version
 # detection falls back to the current git branch name, which is empty here
 # (a --branch tag checkout leaves the clone in detached HEAD).
-RUN OPENCODE_VERSION="${OPENCODE_TAG#v}" bun ./script/build.ts --target="opencode-$OPENCODE_TARGET" --skip-web-ui
+RUN --mount=type=secret,id=ca-bundle \
+    if [ -s /run/secrets/ca-bundle ]; then \
+        export NODE_EXTRA_CA_CERTS=/run/secrets/ca-bundle GIT_SSL_CAINFO=/run/secrets/ca-bundle; \
+    fi \
+    && OPENCODE_VERSION="${OPENCODE_TAG#v}" bun ./script/build.ts --target="opencode-$OPENCODE_TARGET" --skip-web-ui
 
 # Final stage: the image actually run day to day, on a lightweight base that
 # only receives the compiled binary.
@@ -35,8 +51,8 @@ FROM node:24-slim
 
 ARG OPENCODE_TAG
 ARG OPENCODE_TARGET
-# The package lists come from components.conf through 'sai config' (see
-# lib/components.sh).
+# The package lists come from components.conf and the user's overlay, through
+# component_build_args (see lib/components.sh).
 ARG APT_PACKAGES
 ARG NPM_PACKAGES
 LABEL org.opencode-sandbox.version="$OPENCODE_TAG"
@@ -47,10 +63,10 @@ LABEL org.opencode-sandbox.version="$OPENCODE_TAG"
 # supplementary group. This is the standard "arbitrary UID" pattern and works
 # identically on Linux and macOS hosts.
 #
-# .config/git is created explicitly *before* the installers run: otherwise it
-# is created by root as 0700 and git fails to read its attributes file,
-# emitting "unable to access '/home/node/.config/git/attributes'" on every
-# single invocation.
+# .config/git and its attributes file are created explicitly and owned like
+# the rest of $HOME: a .config/git left to root as 0700 makes git fail to read
+# its attributes file, emitting "unable to access
+# '/home/node/.config/git/attributes'" on every single invocation.
 
 # The "you are in a sandbox" banner plugin, baked to /opt rather than under
 # /home/node: the config dir is bind-mounted whole from the host by
@@ -67,8 +83,13 @@ COPY --from=builder /build/packages/cli/dist/cli-${OPENCODE_TARGET}/bin/opencode
 
 # The four opencode dirs are bind-mounted whole from the host, so their
 # in-image content only matters for a direct docker run without those mounts.
-# They are created here so such a run finds them.
-RUN apt-get update \
+# They are created here so such a run finds them. The ca-bundle secret is
+# trusted as in the builder stage above.
+RUN --mount=type=secret,id=ca-bundle \
+    if [ -s /run/secrets/ca-bundle ]; then \
+        export NODE_EXTRA_CA_CERTS=/run/secrets/ca-bundle GIT_SSL_CAINFO=/run/secrets/ca-bundle; \
+    fi \
+    && apt-get update \
     && apt-get install -y --no-install-recommends $APT_PACKAGES \
     && rm -rf /var/lib/apt/lists/* \
     && { [ -z "$NPM_PACKAGES" ] || npm install -g $NPM_PACKAGES; } \
@@ -88,7 +109,6 @@ ENV CYPRESS_CACHE_FOLDER="/home/node/.cache/Cypress"
 USER node
 WORKDIR /workspace
 
-# The wrapper always runs the container with -e HOME=/home/node, so the
-# entrypoint's $HOME-relative dirs resolve to the mount points the RUN above
-# created (see container/entrypoint.sh).
+# The wrapper always runs the container with -e HOME=/home/node, so opencode's
+# $HOME-relative directories resolve to the mount points the RUN above created.
 ENTRYPOINT ["/usr/local/bin/opencode-sandbox-entrypoint"]

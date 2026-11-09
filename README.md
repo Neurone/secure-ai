@@ -33,7 +33,7 @@ It doesn't take malice for that to matter, just a wrong command, or a manipulate
 - A prompt-injection payload hidden in a dependency, README, or fetched file tells the agent to grab `gh auth token` and slip it into a PR description. On the host, that hands over your GitHub session. In the container, `gh` isn't authenticated, so there's nothing to steal.
 - Debugging a failing deploy, the agent runs `aws sts get-caller-identity` and pastes the output into a log or commit to explain what's wrong. On the host, that can leak live AWS keys. In the container, `~/.aws` was never mounted, so there's nothing to leak.
 
-Each run is also disposable and reproducible: `--rm` plus a pinned toolchain means stray global installs never accumulate on the host or drift between machines.
+Each run is also disposable: `--rm` means stray global installs never accumulate on the host.
 
 ## The isolation model
 
@@ -44,13 +44,27 @@ Two rules keep this simple:
 
 Because the state is a normal directory (not a Docker volume), it is readable and editable from the host, and host-side tools can manage it. For example, [custom-claude-code-settings](https://github.com/Neurone/custom-claude-code-settings) can install its status line into the Claude Code sandbox's directory, see [tools/claude-code](tools/claude-code/README.md#customizing-the-sandbox-with-custom-claude-code-settings).
 
-What the container does get from the host, besides the project directory and the tool's own state directory: a git identity (a copy of `~/.gitconfig` with its `[credential]` sections removed), the host's CA bundle (so HTTPS and corporate TLS proxies work), and the timezone. Nothing else.
+What the container does get from the host, besides the project directory and the tool's own state directory: a git identity (a copy of `~/.gitconfig` with its `[credential]` sections removed), the host's CA bundle (so HTTPS and corporate TLS proxies work, see [CA bundle](#ca-bundle)), and the timezone. Nothing else.
+
+### CA bundle
+
+Behind a TLS-inspecting corporate proxy (e.g. Zscaler) the containers must trust the proxy's root CA, both while their image is built (npm, Cypress, git and bun downloads) and when they run. By default the host's trust store is used for both: on macOS the system keychains are exported, on Linux the first of `/etc/ssl/certs/ca-certificates.crt`, `/etc/pki/tls/certs/ca-bundle.crt`, `/etc/ssl/ca-bundle.pem` is taken.
+
+To use a specific bundle instead, point `SECURE_AI_CA_BUNDLE` at a PEM file, for every tool:
+
+```bash
+export SECURE_AI_CA_BUNDLE=~/zscaler-combined-ca.pem
+```
+
+The bundle replaces the container's own trust store when running, so it must be complete (the public roots plus the corporate one), not just the corporate root. If the variable names a missing or empty file, `sai` and the wrappers report an error and build or run nothing with it (a re-run of `sai install` keeps the existing image, like any failed rebuild).
+
+At build time the bundle is passed to `docker build` as a BuildKit secret (`--secret id=ca-bundle`), so it is not stored in the image or its history; the Dockerfiles trust it through `NODE_EXTRA_CA_CERTS` and `GIT_SSL_CAINFO`. At run time it is mounted read-only over `/etc/ssl/certs/ca-certificates.crt`. Changing the bundle does not invalidate Docker's build cache: rebuild with `./sai install <tool>` if a build step needs to run again.
 
 ## Requirements
 
 - macOS or Linux
 - `bash`
-- [Docker](https://docs.docker.com/get-docker/), with the daemon running
+- [Docker](https://docs.docker.com/get-docker/), with the daemon running and BuildKit (the default builder since Docker 23, and in Docker Desktop)
 - `git` (to resolve the latest opencode release, and for the git identity)
 
 A native install of a tool is optional.
@@ -66,7 +80,7 @@ Everything is driven by one script in the repository root:
 ./sai config [tool]                          # show the packages installed in the images
 ./sai config <tool|all> add|remove <apt|npm> <packages>   # change them and rebuild the image
 ./sai config <tool|all> reset                # back to the defaults (asks first)
-./sai test [lint|suite]                      # run the linter and the test suites (default: all)
+./sai test [lint|suite]                      # run the linter and all test suites, or just the named one
 ./sai help
 ```
 
@@ -158,13 +172,14 @@ Packages marked `required` are needed by the sandbox itself and can't be removed
 sai                              # entry point: install | uninstall | status | config | test
 lib/
 ├── commands/                    # one file per sai command (install, uninstall, status, config, test)
+├── ca-bundle.sh                 # the CA bundle the containers trust (host or SECURE_AI_CA_BUNDLE), and the docker build that receives it
 ├── common.sh                    # shared helpers: tool discovery and selection, OS and Docker checks, quiet commands, native lookup, PATH block
 ├── components.sh                # container components: defaults + overlay, validation, edits, docker build args
 ├── log.sh                       # log_error, log_warn, log_info, ... (all on stderr)
 ├── path-utils.sh                # symlink resolution helper
-└── runtime.sh                   # shared wrapper building blocks: timezone, CA bundle, SELinux, gitconfig, base docker run flags
+└── runtime.sh                   # shared wrapper building blocks: timezone, CA bundle mount, SELinux, gitconfig, base docker run flags
 tools/
-├── claude-code/                 # claude.sh (wrapper), tool.sh (names, state dir, image build), components.conf (packages),
+├── claude-code/                 # claude.sh (wrapper), tool.sh (names, state dir, image build), components.conf (packages)
 │   └── container/               # Dockerfile + entrypoint
 └── opencode/                    # opencode.sh, tool.sh, components.conf, container/ (Dockerfile, entrypoint, banner plugin)
 tests/
@@ -178,7 +193,7 @@ tests/
 └── test-opencode.sh             # opencode wrapper, image logic + entrypoint
 ```
 
-Adding a tool means adding a `tools/<name>/` directory with a `tool.sh` (binary name, wrapper, Dockerfile, state directory, image reference `TOOL_IMAGE_REF`, `tool_rebuild_image`), a `components.conf`, and a wrapper built from `lib/runtime.sh`. `sai` discovers tools from the `tools/*/tool.sh` files; the image build passes `component_build_args` to `docker build` and the Dockerfile declares `ARG APT_PACKAGES` and `ARG NPM_PACKAGES`.
+Adding a tool means adding a `tools/<name>/` directory with a `tool.sh` (binary name, wrapper, Dockerfile, state directory, image reference `TOOL_IMAGE_REF`, `tool_rebuild_image`), a `components.conf`, and a wrapper built from `lib/runtime.sh`. `sai` discovers tools from the `tools/*/tool.sh` files. The image build runs `docker_build_trusting_ca_bundle` (from `lib/ca-bundle.sh`) with `component_build_args`; the Dockerfile declares `ARG APT_PACKAGES` and `ARG NPM_PACKAGES`, and every `RUN` that downloads mounts the optional `ca-bundle` secret, as the existing Dockerfiles do.
 
 ## Tests
 

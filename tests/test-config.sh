@@ -24,7 +24,7 @@ has_line "$REC/claude-code.section" "    tzdata (required)" "claude-code: tzdata
 has_line "$REC/claude-code.section" "    curl" "claude-code: curl listed"
 has_line "$REC/claude-code.section" "    cypress@15.15.0" "claude-code: npm package listed"
 has_line "$REC/opencode.section" "    jq (required)" "opencode: jq is required"
-has_line "$REC/opencode.section" "    (none)" "opencode: no npm package"
+has_line "$REC/opencode.section" "    cypress@15.15.0" "opencode: npm package listed"
 path_absent "$REC/build.args" "showing builds nothing"
 
 section "C2: show a single tool"
@@ -43,7 +43,7 @@ rc=$?
 exit_code_is "$rc" 0 "add succeeds"
 has_pattern "$REC/build.args" '^APT_PACKAGES=.* nc htop$' "rebuild passes the added packages"
 has_pattern "$REC/build.args" '^NPM_PACKAGES=cypress@15.15.0$' "rebuild passes the npm packages"
-has_pattern "$REC/build.args" '^APT_PACKAGES=tzdata ' "required packages stay in the list"
+has_pattern "$REC/build.args" '^APT_PACKAGES=ca-certificates tzdata ' "required packages stay in the list"
 has_line "$(overlay_of "$HOME_C3" claude-code)" "add apt nc" "overlay records nc"
 has_line "$(overlay_of "$HOME_C3" claude-code)" "add apt htop" "overlay records htop"
 run_config "$REC" "$HOME_C3" claude-code
@@ -88,7 +88,7 @@ HOME_C7="$T/home-c7"
 run_config "$REC" "$HOME_C7" opencode add npm @scope/pkg@1.2.3
 rc=$?
 exit_code_is "$rc" 0 "add succeeds"
-has_line "$REC/build.args" "NPM_PACKAGES=@scope/pkg@1.2.3" "scoped package passed to the build"
+has_line "$REC/build.args" "NPM_PACKAGES=cypress@15.15.0 @scope/pkg@1.2.3" "scoped package passed to the build"
 run_config "$REC" "$HOME_C7" opencode remove npm @scope/pkg
 rc=$?
 exit_code_is "$rc" 0 "remove by name succeeds"
@@ -312,11 +312,13 @@ has_line "$(overlay_of "$HOME_C24" opencode)" "add apt htop" "other additions ke
 section "C26: 'all remove' skips, with a message, the tools that don't list the package"
 REC="$T/record/c26"
 HOME_C26="$T/home-c26"
+# Both tools list cypress by default: drop it from opencode first.
+run_config "$REC" "$HOME_C26" opencode remove npm cypress
 run_config "$REC" "$HOME_C26" all remove npm cypress
 rc=$?
 exit_code_is "$rc" 0 "succeeds"
 has_line "$(overlay_of "$HOME_C26" claude-code)" "remove npm cypress@15.15.0" "removed where it is listed"
-path_absent "$(overlay_of "$HOME_C26" opencode)" "opencode untouched"
+occurs_once "$(overlay_of "$HOME_C26" opencode)" "remove npm cypress@15.15.0" "opencode overlay untouched"
 has_pattern "$REC/stderr.txt" "Skipping opencode: 'cypress' is not in its npm list" "says which tool was skipped"
 has_pattern "$REC/build.args" 'claude-code-sandbox' "claude-code image rebuilt"
 has_no_pattern "$REC/build.args" 'OPENCODE_TAG' "opencode image not rebuilt"

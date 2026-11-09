@@ -31,39 +31,16 @@ detect_timezone_args() {
   fi
 }
 
-# CA certificates. The images have no ca-certificates package, so without this
-# every HTTPS request inside the container fails with curl exit 77 ("error
-# setting certificate file"). The host's trust store is mounted in rather
-# than installing a generic one, so the container also trusts whatever
-# corporate root CA (e.g. a TLS-inspecting proxy) the host already trusts.
-# Needs TMPDIR_RUN and OS. Sets CA_BUNDLE_ARGS.
+# CA certificates. The host's trust store (or SECURE_AI_CA_BUNDLE, see
+# lib/ca-bundle.sh) is mounted over the container's, so the container also
+# trusts whatever corporate root CA (e.g. a TLS-inspecting proxy) the host
+# already trusts. Needs TMPDIR_RUN. Sets CA_BUNDLE_ARGS.
 collect_ca_bundle_args() {
-  local ca_bundle_tmp="$TMPDIR_RUN/ca-certificates.crt"
-  local candidate
   CA_BUNDLE_ARGS=()
-  case "$OS" in
-    Darwin)
-      if { security find-certificate -a -p /System/Library/Keychains/SystemRootCertificates.keychain
-           security find-certificate -a -p /Library/Keychains/System.keychain; } >"$ca_bundle_tmp" 2>/dev/null \
-         && [ -s "$ca_bundle_tmp" ]; then
-        CA_BUNDLE_ARGS=(-v "$ca_bundle_tmp:/etc/ssl/certs/ca-certificates.crt:ro")
-      else
-        rm -f "$ca_bundle_tmp"
-        log_warn "could not export CA certificates from the macOS keychain; HTTPS requests inside the container may fail"
-      fi
-      ;;
-    *)
-      for candidate in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/ca-bundle.pem; do
-        if [ -s "$candidate" ]; then
-          CA_BUNDLE_ARGS=(-v "$candidate:/etc/ssl/certs/ca-certificates.crt:ro")
-          break
-        fi
-      done
-      if [ "${#CA_BUNDLE_ARGS[@]}" -eq 0 ]; then
-        log_warn "no host CA bundle found; HTTPS requests inside the container may fail"
-      fi
-      ;;
-  esac
+  resolve_ca_bundle "$TMPDIR_RUN" || exit 1
+  if [ -n "$CA_BUNDLE_FILE" ]; then
+    CA_BUNDLE_ARGS=(-v "$CA_BUNDLE_FILE:/etc/ssl/certs/ca-certificates.crt:ro")
+  fi
 }
 
 # On SELinux hosts (Fedora/RHEL and derivatives) bind mounts are inaccessible

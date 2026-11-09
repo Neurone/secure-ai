@@ -118,7 +118,10 @@ FAKE_IMAGE_STATE=absent run_claude "$REC" "$BARE_HOME" ""
 rc=$?
 exit_code_is "$rc" 0 "wrapper succeeds"
 has_pattern "$REC/build.args" 'claude-code-sandbox' "image built under the sandbox name"
-has_pattern "$REC/build.args" '^APT_PACKAGES=tzdata ' "build passes the apt packages from components.conf"
+has_pattern "$REC/build.args" '^APT_PACKAGES=ca-certificates tzdata ' "build passes the apt packages from components.conf"
+has_line "$REC/build.args" "--secret" "build gets the CA bundle as a secret"
+has_pattern "$REC/build.args" '^id=ca-bundle,src=/' "secret id is ca-bundle"
+has_pattern "$REC/build-secret.ca-bundle" 'BEGIN CERTIFICATE' "secret holds the keychain export"
 path_exists "$REC/run.args" "container run proceeded"
 
 # ---------------------------------------------------------------------------
@@ -132,6 +135,43 @@ rc=$?
 exit_code_is "$rc" 0 "wrapper still succeeds"
 path_exists "$REC/run.args" "container run proceeded"
 has_no_pattern "$REC/run.args" 'ca-certificates\.crt' "no CA bundle mount"
+
+section "W4b: CA export fails, image absent -> build without the secret"
+REC="$T/record/w4b"
+FAKE_CERTS_FAIL=1 FAKE_IMAGE_STATE=absent run_claude "$REC" "$BARE_HOME" ""
+rc=$?
+exit_code_is "$rc" 0 "wrapper still succeeds"
+has_pattern "$REC/build.args" 'claude-code-sandbox' "image built"
+has_no_line "$REC/build.args" "--secret" "no CA secret passed to the build"
+
+# ---------------------------------------------------------------------------
+# W4c: SECURE_AI_CA_BUNDLE replaces the host bundle, for the build and the run
+# ---------------------------------------------------------------------------
+section "W4c: explicit CA bundle"
+REC="$T/record/w4c"
+printf -- '-----BEGIN CERTIFICATE-----\nY29ycA==\n-----END CERTIFICATE-----\n' > "$T/corporate-ca.pem"
+SECURE_AI_CA_BUNDLE="$T/corporate-ca.pem" FAKE_IMAGE_STATE=absent run_claude "$REC" "$BARE_HOME" ""
+rc=$?
+exit_code_is "$rc" 0 "wrapper succeeds"
+has_line "$REC/build.args" "id=ca-bundle,src=$T/corporate-ca.pem" "build gets the explicit bundle"
+has_line "$REC/run.args" "-v $T/corporate-ca.pem:/etc/ssl/certs/ca-certificates.crt:ro" "run mounts the explicit bundle"
+path_absent "$REC/security.calls" "keychain not queried"
+
+section "W4d: SECURE_AI_CA_BUNDLE not a file -> fail fast"
+REC="$T/record/w4d"
+SECURE_AI_CA_BUNDLE="$T/missing-ca.pem" FAKE_IMAGE_STATE=absent run_claude "$REC" "$BARE_HOME" ""
+rc=$?
+exit_code_is "$rc" 1 "wrapper stops"
+has_pattern "$REC/stderr.txt" "SECURE_AI_CA_BUNDLE is set to '$T/missing-ca.pem'" "explains the bad bundle"
+path_absent "$REC/build.args" "no image build"
+path_absent "$REC/run.args" "no container started"
+
+section "W4e: SECURE_AI_CA_BUNDLE not a file, image present -> fail fast"
+REC="$T/record/w4e"
+SECURE_AI_CA_BUNDLE="$T/missing-ca.pem" run_claude "$REC" "$BARE_HOME" ""
+rc=$?
+exit_code_is "$rc" 1 "wrapper stops"
+path_absent "$REC/run.args" "no container started"
 
 # ---------------------------------------------------------------------------
 # W5: the config dir is the sandbox's own: kept across runs, never rewritten

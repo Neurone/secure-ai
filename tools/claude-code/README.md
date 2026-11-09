@@ -28,7 +28,7 @@ The Claude Code binary itself lives in a Docker volume (`secure-claude-code-loca
 - Several instances can run at once on the same or different projects; they share the config directory (and its lock files, which live in it). Claude Code's `~/.claude.json` is inside that directory too, so, unlike with a native `~/.claude.json` mounted from the host, the concurrent-write lock is shared by all containers.
 - `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` are passed through from the host environment when set. Nothing else from your environment is.
 - A `--settings` layer adds a "Docker sandbox" announcement so you can tell the sandbox from `claude-original`; it is never written to the config directory.
-- What is mounted: the project directory (same path), the config directory, a git identity (a copy of `~/.gitconfig` without its `[credential]` sections), the host CA bundle (read-only), and the timezone.
+- What is mounted: the project directory (same path), the config directory, a git identity (a copy of `~/.gitconfig` without its `[credential]` sections), the host CA bundle or `SECURE_AI_CA_BUNDLE` (read-only, also trusted by the image build, see [CA bundle](../../README.md#ca-bundle)), and the timezone.
 - No host hooks, plugins or `~/.claude` content are available in the sandbox. Configure what you need inside it (it lands in the config directory), or install host-side tooling into that directory, see below.
 
 ## Customizing the sandbox with custom-claude-code-settings

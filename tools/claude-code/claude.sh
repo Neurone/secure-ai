@@ -24,7 +24,7 @@ LIB_DIR="$TOOL_DIR/../../lib"
 # shellcheck source=/dev/null
 source "$LIB_DIR/log.sh"
 
-for required_file in "$LIB_DIR/common.sh" "$LIB_DIR/components.sh" "$LIB_DIR/runtime.sh" "$TOOL_DIR/tool.sh"; do
+for required_file in "$LIB_DIR/common.sh" "$LIB_DIR/components.sh" "$LIB_DIR/ca-bundle.sh" "$LIB_DIR/runtime.sh" "$TOOL_DIR/tool.sh"; do
   if [ ! -f "$required_file" ]; then
     log_error "could not find required file at $required_file"
     exit 1

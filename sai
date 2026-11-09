@@ -16,6 +16,7 @@ for lib in \
   "$REPO_DIR/lib/path-utils.sh" \
   "$REPO_DIR/lib/common.sh" \
   "$REPO_DIR/lib/components.sh" \
+  "$REPO_DIR/lib/ca-bundle.sh" \
   "$REPO_DIR/lib/commands/install.sh" \
   "$REPO_DIR/lib/commands/uninstall.sh" \
   "$REPO_DIR/lib/commands/status.sh" \

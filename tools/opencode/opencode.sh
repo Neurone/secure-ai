@@ -31,7 +31,7 @@ LIB_DIR="$TOOL_DIR/../../lib"
 # shellcheck source=/dev/null
 source "$LIB_DIR/log.sh"
 
-for required_file in "$LIB_DIR/common.sh" "$LIB_DIR/components.sh" "$LIB_DIR/runtime.sh" "$TOOL_DIR/tool.sh"; do
+for required_file in "$LIB_DIR/common.sh" "$LIB_DIR/components.sh" "$LIB_DIR/ca-bundle.sh" "$LIB_DIR/runtime.sh" "$TOOL_DIR/tool.sh"; do
   if [ ! -f "$required_file" ]; then
     log_error "could not find required file at $required_file"
     exit 1
@@ -67,13 +67,13 @@ mkdir -p "$SECURE_OPENCODE_CONFIG_DIR" "$SECURE_OPENCODE_DATA_DIR" \
 # opencode for the one provider it's meant to reach (see below).
 SECURE_OPENCODE_LMSTUDIO_PORT="${SECURE_OPENCODE_LMSTUDIO_PORT:-1234}"
 
-# opencode resolves its directories under HOME (/home/node, set in the docker
-# run below), so each sandbox directory is mounted at the usual opencode path.
+# opencode resolves its directories under HOME (/home/node, set by
+# prepare_sandbox_run), so each sandbox directory is mounted at the usual opencode path.
 # What each holds:
 #   config: opencode.json(c), cli.json (theme, keybinds, plugin list), the
 #     background-service config, agents/, commands/, plugins/, skills/, ...
 #   data: the session database (in v2 it also holds the provider
-#     credentials), logs, repos.
+#     credentials), logs, etc.
 #   state: UI state (selected model, prompt history) and file locks.
 #   cache: npm-installed plugins.
 MOUNT_ARGS+=(

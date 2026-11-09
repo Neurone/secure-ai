@@ -6,17 +6,25 @@ FROM node:24-slim
 # supplementary group. This is the standard "arbitrary UID" pattern and works
 # identically on Linux and macOS hosts.
 #
-# .config/git is created explicitly *before* the installers run: otherwise it
-# is created by root as 0700 and git fails to read its attributes file,
+# .config/git is created explicitly *before* `claude install` runs: otherwise
+# it is created by root as 0700 and git fails to read its attributes file,
 # emitting "unable to access '/home/node/.config/git/attributes'" on every
 # single invocation.
 
-# The package lists come from components.conf through 'sai config' (see
-# lib/components.sh).
+# The package lists come from components.conf and the user's overlay, through
+# component_build_args (see lib/components.sh).
 ARG APT_PACKAGES
 ARG NPM_PACKAGES
 
-RUN apt-get update \
+# Trusts the CA bundle that lib/ca-bundle.sh hands to `docker build` as the
+# ca-bundle secret (the host's, or SECURE_AI_CA_BUNDLE), so the downloads work
+# behind a TLS-inspecting proxy. Without the secret the image's own trust
+# store is used.
+RUN --mount=type=secret,id=ca-bundle \
+    if [ -s /run/secrets/ca-bundle ]; then \
+        export NODE_EXTRA_CA_CERTS=/run/secrets/ca-bundle GIT_SSL_CAINFO=/run/secrets/ca-bundle; \
+    fi \
+    && apt-get update \
     && apt-get install -y --no-install-recommends $APT_PACKAGES \
     && rm -rf /var/lib/apt/lists/* \
     && npm install -g @anthropic-ai/claude-code $NPM_PACKAGES \

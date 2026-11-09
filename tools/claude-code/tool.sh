@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 
 # Per-tool definitions for Claude Code, sourced after lib/log.sh,
-# lib/common.sh and lib/components.sh by the sai commands and claude.sh, with
-# TOOL_DIR set to this directory.
+# lib/common.sh, lib/components.sh and lib/ca-bundle.sh by the sai commands
+# and claude.sh, with TOOL_DIR set to this directory.
 
 # shellcheck disable=SC2034 # read by the sai commands and claude.sh
 TOOL_BINARY="claude"
@@ -28,7 +28,7 @@ SECURE_CLAUDE_CONFIG_DIR="$TOOL_STATE_DIR/config"
 build_sandbox_image() {
   component_build_args
   log_build "Building $SECURE_CLAUDE_IMAGE_NAME..."
-  run_quietly docker build "${COMPONENT_BUILD_ARGS[@]}" -t "$SECURE_CLAUDE_IMAGE_NAME" -f "$TOOL_DOCKERFILE" "$TOOL_BUILD_CONTEXT" || return 1
+  docker_build_trusting_ca_bundle "${COMPONENT_BUILD_ARGS[@]}" -t "$SECURE_CLAUDE_IMAGE_NAME" -f "$TOOL_DOCKERFILE" "$TOOL_BUILD_CONTEXT" || return 1
   log_success "Built $SECURE_CLAUDE_IMAGE_NAME"
 }
 

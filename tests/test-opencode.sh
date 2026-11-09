@@ -167,10 +167,23 @@ FAKE_TAGS_V2="v2.0.9 v2.0.15 v2.1.0" FAKE_IMAGE_VERSION="v2.0.14" FAKE_GIT_FAIL=
 rc=$?
 if [ "$rc" = 0 ]; then pass "exit 0"; else fail "exit 0 (got $rc)"; fi
 has_line "$REC/build.args" "OPENCODE_TAG=v2.1.0" "highest tag picked (numeric sort, not lexical)"
-has_pattern "$REC/build.args" '^APT_PACKAGES=jq tzdata ' "build passes the apt packages from components.conf"
+has_pattern "$REC/build.args" '^APT_PACKAGES=ca-certificates jq tzdata ' "build passes the apt packages from components.conf"
+has_line "$REC/build.args" "--secret" "build gets the CA bundle as a secret"
+has_pattern "$REC/build-secret.ca-bundle" 'BEGIN CERTIFICATE' "secret holds the keychain export"
 has_line "$REC/tag.args" "opencode-sandbox:v2.1.0" "built image tagged with release tag"
 has_line "$REC/tag.args" "opencode-sandbox:current" ":current repointed"
 if [ -e "$REC/run.args" ]; then pass "container run proceeded"; else fail "container run proceeded"; fi
+
+section "S2b: SECURE_AI_CA_BUNDLE used for the build and the run"
+REC="$T/record/s2b"
+printf -- '-----BEGIN CERTIFICATE-----\nY29ycA==\n-----END CERTIFICATE-----\n' > "$T/corporate-ca.pem"
+SECURE_AI_CA_BUNDLE="$T/corporate-ca.pem" FAKE_TAGS_V2="v2.1.0" FAKE_IMAGE_VERSION="v2.0.14" FAKE_GIT_FAIL=0 FAKE_BUILD_FAIL=0 \
+  OPENCODE_CONFIG='' run_oc "$REC"
+rc=$?
+exit_code_is "$rc" 0 "exit 0"
+has_line "$REC/build.args" "id=ca-bundle,src=$T/corporate-ca.pem" "build gets the explicit bundle"
+has_line "$REC/run.args" "-v $T/corporate-ca.pem:/etc/ssl/certs/ca-certificates.crt:ro" "run mounts the explicit bundle"
+path_absent "$REC/security.calls" "keychain not queried"
 
 # ---------------------------------------------------------------------------
 # S3: offline, cached image available -> continue with cache

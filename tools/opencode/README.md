@@ -19,7 +19,7 @@ opencode's four directories are host directories of the sandbox, under `~/.secur
 | Host | Container | Holds |
 |---|---|---|
 | `~/.secure-ai/opencode/config/` | `~/.config/opencode` | `opencode.json(c)`, `cli.json` (theme, keybinds, plugin list), the background-service config, `agents/`, `commands/`, `plugins/`, `skills/`, `themes/` |
-| `~/.secure-ai/opencode/data/` | `~/.local/share/opencode` | the session database (in v2 it also holds the provider credentials), logs |
+| `~/.secure-ai/opencode/data/` | `~/.local/share/opencode` | the session database (in v2 it also holds the provider credentials), logs, etc. |
 | `~/.secure-ai/opencode/state/` | `~/.local/state/opencode` | UI state (selected model, prompt history), file locks |
 | `~/.secure-ai/opencode/cache/` | `~/.cache/opencode` | npm-installed plugins |
 
@@ -36,7 +36,7 @@ Things to know:
 
 - The "you are in a sandbox" banner is a plugin baked into the image at `/opt/sandbox-banner`, declared by the entrypoint through `OPENCODE_CONFIG_CONTENT` (unioned with your own plugin list, never written into the config directory); `opencode-original` never shows it.
 - `--add-host=host.docker.internal:host-gateway` is always added so a provider on a local server stays reachable, see [Local providers](#local-providers).
-- Mounted into the container: the project directory (same path), the four directories, a git identity (a copy of `~/.gitconfig` without its `[credential]` sections), the host CA bundle (read-only), and the timezone.
+- Mounted into the container: the project directory (same path), the four directories, a git identity (a copy of `~/.gitconfig` without its `[credential]` sections), the host CA bundle or `SECURE_AI_CA_BUNDLE` (read-only, also trusted by the image build, see [CA bundle](../../README.md#ca-bundle)), and the timezone.
 
 ### Credentials
 
@@ -67,7 +67,7 @@ This setup is built with a local model provider in mind: LM Studio, Ollama, or a
       "models": {
         "Qwen3.8-27B-MLX-4bit": {
           "name": "Qwen 3.8 27B MLX 4bit"
-	      }
+        }
       }
     }
   }

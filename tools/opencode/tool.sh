@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 
-# Per-tool definitions for opencode, sourced after lib/log.sh, lib/common.sh
-# and lib/components.sh by the sai commands and opencode.sh, with TOOL_DIR set
-# to this directory.
+# Per-tool definitions for opencode, sourced after lib/log.sh, lib/common.sh,
+# lib/components.sh and lib/ca-bundle.sh by the sai commands and opencode.sh,
+# with TOOL_DIR set to this directory.
 
 # shellcheck disable=SC2034 # read by the sai commands and opencode.sh
 TOOL_BINARY="opencode"
@@ -118,7 +118,7 @@ build_sandbox_image_for_tag() {
 
   component_build_args
   log_build "Building opencode $tag from source (github.com/anomalyco/opencode) -- this can take a few minutes..."
-  if ! run_quietly docker build \
+  if ! docker_build_trusting_ca_bundle \
     "${COMPONENT_BUILD_ARGS[@]}" \
     --build-arg "OPENCODE_TAG=$tag" \
     --build-arg "OPENCODE_TARGET=linux-$arch" \
